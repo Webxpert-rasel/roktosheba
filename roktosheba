@@ -1,0 +1,803 @@
+import { useState, useEffect, useRef } from "react";
+
+// ─── Bangladesh geographic data ───────────────────────────────────────────────
+const DIVISIONS = {
+  "Dhaka": ["Dhaka", "Gazipur", "Narayanganj", "Manikganj", "Munshiganj", "Narsingdi", "Faridpur", "Gopalganj", "Madaripur", "Rajbari", "Shariatpur", "Kishoreganj", "Tangail"],
+  "Chittagong": ["Chittagong", "Cox's Bazar", "Bandarban", "Rangamati", "Khagrachhari", "Feni", "Lakshmipur", "Noakhali", "Comilla", "Chandpur", "Brahmanbaria"],
+  "Rajshahi": ["Rajshahi", "Natore", "Naogaon", "Chapai Nawabganj", "Bogra", "Joypurhat", "Pabna", "Sirajganj"],
+  "Khulna": ["Khulna", "Bagerhat", "Satkhira", "Jessore", "Narail", "Magura", "Jhenaidah", "Kushtia", "Meherpur", "Chuadanga"],
+  "Barisal": ["Barisal", "Pirojpur", "Jhalokati", "Patuakhali", "Barguna", "Bhola"],
+  "Sylhet": ["Sylhet", "Moulvibazar", "Habiganj", "Sunamganj"],
+  "Rangpur": ["Rangpur", "Dinajpur", "Nilphamari", "Gaibandha", "Lalmonirhat", "Kurigram", "Thakurgaon", "Panchagarh"],
+  "Mymensingh": ["Mymensingh", "Jamalpur", "Sherpur", "Netrokona"]
+};
+
+const BLOOD_TYPES = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
+const ORGANS = ["Kidney", "Liver", "Heart", "Lung", "Cornea", "Bone Marrow", "Pancreas", "Intestine"];
+const URGENCY = ["Critical (< 6hrs)", "Urgent (< 24hrs)", "Moderate (< 3 days)", "Normal"];
+
+const DISTRICT_POSITIONS = {
+  "Dhaka": { x: 52, y: 52 }, "Gazipur": { x: 52, y: 47 }, "Narayanganj": { x: 54, y: 55 },
+  "Manikganj": { x: 48, y: 52 }, "Munshiganj": { x: 53, y: 57 }, "Narsingdi": { x: 55, y: 49 },
+  "Faridpur": { x: 47, y: 57 }, "Gopalganj": { x: 46, y: 61 }, "Madaripur": { x: 49, y: 61 },
+  "Rajbari": { x: 45, y: 55 }, "Shariatpur": { x: 51, y: 60 }, "Kishoreganj": { x: 57, y: 47 },
+  "Tangail": { x: 50, y: 47 }, "Chittagong": { x: 70, y: 62 }, "Cox's Bazar": { x: 70, y: 72 },
+  "Bandarban": { x: 72, y: 68 }, "Rangamati": { x: 72, y: 62 }, "Khagrachhari": { x: 70, y: 58 },
+  "Feni": { x: 65, y: 60 }, "Lakshmipur": { x: 63, y: 62 }, "Noakhali": { x: 62, y: 64 },
+  "Comilla": { x: 61, y: 57 }, "Chandpur": { x: 58, y: 59 }, "Brahmanbaria": { x: 61, y: 52 },
+  "Rajshahi": { x: 28, y: 44 }, "Natore": { x: 34, y: 44 }, "Naogaon": { x: 27, y: 37 },
+  "Chapai Nawabganj": { x: 22, y: 42 }, "Bogra": { x: 36, y: 37 }, "Joypurhat": { x: 32, y: 32 },
+  "Pabna": { x: 38, y: 48 }, "Sirajganj": { x: 43, y: 44 }, "Khulna": { x: 38, y: 67 },
+  "Bagerhat": { x: 40, y: 70 }, "Satkhira": { x: 32, y: 70 }, "Jessore": { x: 36, y: 63 },
+  "Narail": { x: 40, y: 63 }, "Magura": { x: 41, y: 60 }, "Jhenaidah": { x: 37, y: 60 },
+  "Kushtia": { x: 36, y: 56 }, "Meherpur": { x: 32, y: 56 }, "Chuadanga": { x: 33, y: 60 },
+  "Barisal": { x: 52, y: 66 }, "Pirojpur": { x: 48, y: 67 }, "Jhalokati": { x: 49, y: 65 },
+  "Patuakhali": { x: 53, y: 70 }, "Barguna": { x: 51, y: 72 }, "Bhola": { x: 57, y: 66 },
+  "Sylhet": { x: 70, y: 42 }, "Moulvibazar": { x: 68, y: 48 }, "Habiganj": { x: 64, y: 48 },
+  "Sunamganj": { x: 65, y: 38 }, "Rangpur": { x: 37, y: 27 }, "Dinajpur": { x: 28, y: 22 },
+  "Nilphamari": { x: 35, y: 20 }, "Gaibandha": { x: 38, y: 30 }, "Lalmonirhat": { x: 40, y: 22 },
+  "Kurigram": { x: 43, y: 25 }, "Thakurgaon": { x: 26, y: 17 }, "Panchagarh": { x: 26, y: 12 },
+  "Mymensingh": { x: 52, y: 40 }, "Jamalpur": { x: 47, y: 40 }, "Sherpur": { x: 50, y: 36 },
+  "Netrokona": { x: 57, y: 40 }
+};
+
+const LS = {
+  get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+};
+const uid = () => Math.random().toString(36).slice(2, 10);
+const now = () => new Date().toISOString();
+const ago = (iso) => {
+  const s = (Date.now() - new Date(iso)) / 1000;
+  if (s < 60) return `${Math.floor(s)}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+};
+
+const SEED_REQUESTS = [
+  { id: "r1", type: "blood", bloodType: "O-", district: "Dhaka", division: "Dhaka", hospital: "DMCH", patientName: "Rahim Uddin", units: 2, urgency: "Critical (< 6hrs)", description: "Post-surgery emergency", userId: "u0", userName: "Karim Ahmed", userAvatar: "KA", createdAt: new Date(Date.now() - 3600000).toISOString(), status: "open", comments: [{ id: "c1", userId: "u1", userName: "Nasrin Begum", text: "I am O- donor, will arrive in 1hr", createdAt: new Date(Date.now() - 1800000).toISOString() }], helpers: ["u1"] },
+  { id: "r2", type: "blood", bloodType: "B+", district: "Chittagong", division: "Chittagong", hospital: "CMCH", patientName: "Fatema Khatun", units: 3, urgency: "Urgent (< 24hrs)", description: "Thalassemia patient", userId: "u2", userName: "Salim Reza", userAvatar: "SR", createdAt: new Date(Date.now() - 7200000).toISOString(), status: "open", comments: [], helpers: [] },
+  { id: "r3", type: "organ", organ: "Cornea", district: "Rajshahi", division: "Rajshahi", hospital: "RMMCH", patientName: "Jabbar Mia", urgency: "Moderate (< 3 days)", description: "Corneal transplant needed", userId: "u3", userName: "Hena Akter", userAvatar: "HA", createdAt: new Date(Date.now() - 14400000).toISOString(), status: "open", comments: [], helpers: [] },
+  { id: "r4", type: "blood", bloodType: "AB+", district: "Sylhet", division: "Sylhet", hospital: "OSMCH", patientName: "Sumaiya Islam", units: 1, urgency: "Urgent (< 24hrs)", description: "Accident victim", userId: "u4", userName: "Tanvir Hassan", userAvatar: "TH", createdAt: new Date(Date.now() - 1800000).toISOString(), status: "open", comments: [], helpers: [] },
+  { id: "r5", type: "blood", bloodType: "A+", district: "Khulna", division: "Khulna", hospital: "KMC", patientName: "Mostofa Kamal", units: 2, urgency: "Normal", description: "Scheduled surgery next week", userId: "u5", userName: "Rupa Sen", userAvatar: "RS", createdAt: new Date(Date.now() - 86400000).toISOString(), status: "open", comments: [], helpers: [] },
+];
+
+const SEED_DONORS = [
+  { id: "d1", userId: "u1", name: "Nasrin Begum", bloodType: "O-", division: "Dhaka", district: "Dhaka", phone: "017XXXXXXXX", lastDonated: "2024-10-01", available: true, donationCount: 8 },
+  { id: "d2", userId: "u6", name: "Arif Hossain", bloodType: "B+", division: "Chittagong", district: "Comilla", phone: "019XXXXXXXX", lastDonated: "2025-01-15", available: true, donationCount: 4 },
+  { id: "d3", userId: "u7", name: "Sadia Islam", bloodType: "A+", division: "Dhaka", district: "Gazipur", phone: "018XXXXXXXX", lastDonated: "2025-03-20", available: true, donationCount: 3 },
+  { id: "d4", userId: "u8", name: "Mehedi Hassan", bloodType: "O+", division: "Rajshahi", district: "Bogra", phone: "016XXXXXXXX", lastDonated: "2024-12-01", available: false, donationCount: 12 },
+];
+
+function initStore() {
+  if (!LS.get("rs_requests")) LS.set("rs_requests", SEED_REQUESTS);
+  if (!LS.get("rs_donors")) LS.set("rs_donors", SEED_DONORS);
+  if (!LS.get("rs_users")) LS.set("rs_users", []);
+  if (!LS.get("rs_pledges")) LS.set("rs_pledges", []);
+  if (!LS.get("rs_notifications")) LS.set("rs_notifications", []);
+}
+
+function Avatar({ name, size = 36, color = "#c0392b" }) {
+  const initials = name?.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "?";
+  return (
+    <div style={{ width: size, height: size, borderRadius: "50%", background: color, color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: size * 0.35, fontWeight: 700, flexShrink: 0 }}>
+      {initials}
+    </div>
+  );
+}
+
+function Badge({ text, color = "#c0392b", bg = "#fdecea" }) {
+  return <span style={{ background: bg, color, padding: "2px 10px", borderRadius: 20, fontSize: 12, fontWeight: 700 }}>{text}</span>;
+}
+
+function UrgencyBadge({ urgency }) {
+  const map = {
+    "Critical (< 6hrs)": { bg: "#c0392b", color: "#fff" },
+    "Urgent (< 24hrs)": { bg: "#e67e22", color: "#fff" },
+    "Moderate (< 3 days)": { bg: "#f1c40f", color: "#333" },
+    "Normal": { bg: "#27ae60", color: "#fff" },
+  };
+  const s = map[urgency] || map["Normal"];
+  return <Badge text={urgency} color={s.color} bg={s.bg} />;
+}
+
+function BangladeshMap({ requests, onDistrictClick, selectedDistrict }) {
+  const districtCounts = {};
+  requests.filter(r => r.status === "open").forEach(r => {
+    districtCounts[r.district] = (districtCounts[r.district] || 0) + 1;
+  });
+
+  return (
+    <div style={{ position: "relative", background: "#f0f7f4", borderRadius: 16, padding: 12, border: "1px solid #d5e8df" }}>
+      <p style={{ textAlign: "center", margin: "0 0 8px", fontWeight: 700, color: "#1a3c34", fontSize: 14 }}>🗺️ Active Requests Map</p>
+      <svg viewBox="0 0 100 100" style={{ width: "100%", maxHeight: 340, display: "block" }}>
+        <rect x="20" y="8" width="60" height="78" rx="4" fill="#d4edda" stroke="#a5c8b0" strokeWidth="0.5" />
+        <ellipse cx="52" cy="82" rx="18" ry="6" fill="#aed9e8" opacity="0.6" />
+        <text x="52" y="84" textAnchor="middle" fill="#2e86ab" fontSize="3" fontWeight="bold">Bay of Bengal</text>
+        {[["Dhaka", 52, 50], ["Chittagong", 67, 63], ["Rajshahi", 28, 40], ["Khulna", 36, 65], ["Barisal", 50, 67], ["Sylhet", 67, 44], ["Rangpur", 36, 24], ["Mymensingh", 52, 42]].map(([d, x, y]) => (
+          <text key={d} x={x} y={y} textAnchor="middle" fill="#2d6a4f" fontSize="2.2" opacity="0.4" fontStyle="italic">{d}</text>
+        ))}
+        {Object.entries(DISTRICT_POSITIONS).map(([district, { x, y }]) => {
+          const count = districtCounts[district] || 0;
+          const isSelected = district === selectedDistrict;
+          const hasRequest = count > 0;
+          return (
+            <g key={district} onClick={() => onDistrictClick(district)} style={{ cursor: "pointer" }}>
+              <circle cx={x} cy={y} r={isSelected ? 2.8 : hasRequest ? 2.2 : 1.4}
+                fill={isSelected ? "#c0392b" : hasRequest ? "#e74c3c" : "#95b8a0"}
+                stroke={isSelected ? "#fff" : hasRequest ? "#c0392b" : "none"}
+                strokeWidth="0.4" opacity={hasRequest ? 1 : 0.5}
+              />
+              {count > 0 && <text x={x} y={y - 3} textAnchor="middle" fill="#c0392b" fontSize="2" fontWeight="bold">{count}</text>}
+              {isSelected && <text x={x} y={y + 4.5} textAnchor="middle" fill="#1a3c34" fontSize="2" fontWeight="bold">{district}</text>}
+            </g>
+          );
+        })}
+      </svg>
+      <div style={{ display: "flex", gap: 12, justifyContent: "center", marginTop: 8, flexWrap: "wrap" }}>
+        <span style={{ fontSize: 11, color: "#666" }}>🔴 Active requests &nbsp;|&nbsp; ⚫ No requests</span>
+        {Object.entries(districtCounts).slice(0, 3).map(([d, c]) => (
+          <span key={d} style={{ fontSize: 11, background: "#fdecea", color: "#c0392b", padding: "2px 8px", borderRadius: 20, cursor: "pointer" }} onClick={() => onDistrictClick(d)}>{d}: {c}</span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function RequestCard({ req, currentUser, onComment, onHelp, onClose }) {
+  const [showComments, setShowComments] = useState(false);
+  const [comment, setComment] = useState("");
+  const hasHelped = currentUser && req.helpers?.includes(currentUser.id);
+
+  const submit = () => {
+    if (!comment.trim()) return;
+    onComment(req.id, comment.trim());
+    setComment("");
+    setShowComments(true);
+  };
+
+  return (
+    <div style={{ background: "#fff", borderRadius: 14, padding: 16, boxShadow: "0 2px 12px rgba(0,0,0,0.08)", border: req.urgency === "Critical (< 6hrs)" ? "2px solid #c0392b" : "1px solid #e8e8e8", position: "relative" }}>
+      {req.urgency === "Critical (< 6hrs)" && (
+        <div style={{ position: "absolute", top: -1, right: 16, background: "#c0392b", color: "#fff", fontSize: 10, fontWeight: 800, padding: "2px 10px", borderRadius: "0 0 8px 8px", letterSpacing: 1 }}>🚨 CRITICAL</div>
+      )}
+      <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
+        <Avatar name={req.userName} size={40} color={req.type === "blood" ? "#c0392b" : "#8e44ad"} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span style={{ fontWeight: 700, color: "#1a1a1a" }}>{req.userName}</span>
+            <span style={{ color: "#888", fontSize: 12 }}>{ago(req.createdAt)}</span>
+          </div>
+          <div style={{ fontWeight: 700, color: "#1a3c34", fontSize: 15, margin: "4px 0" }}>
+            {req.type === "blood" ? `🩸 Needs ${req.units} unit(s) of ${req.bloodType} blood` : `🫀 Needs ${req.organ} donor`}
+            {req.type === "blood" && <span style={{ marginLeft: 8, background: "#c0392b", color: "#fff", borderRadius: 8, padding: "2px 10px", fontSize: 13 }}>{req.bloodType}</span>}
+          </div>
+          <p style={{ margin: "4px 0", color: "#444", fontSize: 13 }}>{req.description}</p>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 6 }}>
+            <UrgencyBadge urgency={req.urgency} />
+            <Badge text={`🏥 ${req.hospital}`} bg="#e8f4f8" color="#2980b9" />
+            <Badge text={`📍 ${req.district}, ${req.division}`} bg="#f0f7f4" color="#27ae60" />
+            <Badge text={`👤 ${req.patientName}`} bg="#fef9e7" color="#f39c12" />
+          </div>
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 8, marginTop: 12, flexWrap: "wrap" }}>
+        <button onClick={() => setShowComments(s => !s)} style={{ background: "none", border: "1px solid #ddd", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 13, color: "#555" }}>
+          💬 {req.comments?.length || 0} Comments
+        </button>
+        {currentUser && (
+          <button onClick={() => onHelp(req.id)} style={{ background: hasHelped ? "#27ae60" : "#c0392b", color: "#fff", border: "none", borderRadius: 8, padding: "6px 16px", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>
+            {hasHelped ? "✅ I'll Help!" : "🙋 I Can Help"}
+          </button>
+        )}
+        {currentUser && req.userId === currentUser.id && req.status === "open" && (
+          <button onClick={() => onClose(req.id)} style={{ background: "none", border: "1px solid #27ae60", color: "#27ae60", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 13 }}>
+            ✅ Mark Fulfilled
+          </button>
+        )}
+        {req.helpers?.length > 0 && <span style={{ fontSize: 13, color: "#27ae60", alignSelf: "center" }}>🙌 {req.helpers.length} helper(s)</span>}
+      </div>
+      {showComments && (
+        <div style={{ marginTop: 12, borderTop: "1px solid #f0f0f0", paddingTop: 12 }}>
+          {req.comments?.map(c => (
+            <div key={c.id} style={{ display: "flex", gap: 8, marginBottom: 8, alignItems: "flex-start" }}>
+              <Avatar name={c.userName} size={28} color="#555" />
+              <div style={{ background: "#f7f7f7", borderRadius: 10, padding: "6px 12px", flex: 1 }}>
+                <span style={{ fontWeight: 700, fontSize: 13 }}>{c.userName}</span>
+                <span style={{ color: "#888", fontSize: 11, marginLeft: 8 }}>{ago(c.createdAt)}</span>
+                <p style={{ margin: "2px 0 0", fontSize: 13, color: "#333" }}>{c.text}</p>
+              </div>
+            </div>
+          ))}
+          {currentUser ? (
+            <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+              <input value={comment} onChange={e => setComment(e.target.value)} onKeyDown={e => e.key === "Enter" && submit()} placeholder="Write a comment..." style={{ flex: 1, border: "1px solid #ddd", borderRadius: 8, padding: "8px 12px", fontSize: 13, outline: "none" }} />
+              <button onClick={submit} style={{ background: "#c0392b", color: "#fff", border: "none", borderRadius: 8, padding: "8px 16px", cursor: "pointer", fontWeight: 700 }}>Post</button>
+            </div>
+          ) : <p style={{ fontSize: 12, color: "#888", marginTop: 8 }}>Login to comment</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function App() {
+  const [page, setPage] = useState("home");
+  const [currentUser, setCurrentUser] = useState(() => LS.get("rs_current_user"));
+  const [requests, setRequests] = useState(() => { initStore(); return LS.get("rs_requests") || []; });
+  const [donors, setDonors] = useState(() => LS.get("rs_donors") || []);
+  const [users, setUsers] = useState(() => LS.get("rs_users") || []);
+  const [pledges, setPledges] = useState(() => LS.get("rs_pledges") || []);
+  const [notifications, setNotifications] = useState(() => LS.get("rs_notifications") || []);
+  const [mapDistrict, setMapDistrict] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [filterBlood, setFilterBlood] = useState("");
+  const [filterDivision, setFilterDivision] = useState("");
+  const [filterDistrict, setFilterDistrict] = useState("");
+  const [filterType, setFilterType] = useState("all");
+  const [searchDonorBlood, setSearchDonorBlood] = useState("");
+  const [searchDonorDivision, setSearchDonorDivision] = useState("");
+  const [authMode, setAuthMode] = useState("login");
+  const [showPostModal, setShowPostModal] = useState(false);
+  const [pledgeOrgan, setPledgeOrgan] = useState([]);
+  const [authForm, setAuthForm] = useState({ name: "", email: "", password: "", phone: "", bloodType: "", division: "", district: "" });
+  const [postForm, setPostForm] = useState({ type: "blood", bloodType: "O+", organ: "Kidney", district: "", division: "", hospital: "", patientName: "", units: 1, urgency: "Urgent (< 24hrs)", description: "" });
+
+  const showToast = (msg, color = "#27ae60") => { setToast({ msg, color }); setTimeout(() => setToast(null), 3000); };
+  const persist = (key, val) => { LS.set(key, val); };
+  const addNotification = (msg) => { const n = [...notifications, { id: uid(), msg, createdAt: now() }]; setNotifications(n); persist("rs_notifications", n); };
+
+  const handleAuth = () => {
+    if (authMode === "register") {
+      if (!authForm.name || !authForm.email || !authForm.password) { showToast("Fill all required fields", "#c0392b"); return; }
+      if (users.find(u => u.email === authForm.email)) { showToast("Email already registered", "#c0392b"); return; }
+      const user = { id: uid(), ...authForm, createdAt: now(), avatar: authForm.name.slice(0, 2).toUpperCase(), donationCount: 0 };
+      const updated = [...users, user]; setUsers(updated); persist("rs_users", updated);
+      setCurrentUser(user); LS.set("rs_current_user", user);
+      if (authForm.bloodType) {
+        const donor = { id: uid(), userId: user.id, name: user.name, bloodType: user.bloodType, division: user.division, district: user.district, phone: user.phone, lastDonated: null, available: true, donationCount: 0 };
+        const d2 = [...donors, donor]; setDonors(d2); persist("rs_donors", d2);
+      }
+      showToast(`Welcome, ${user.name}! 🎉`); setPage("home");
+    } else {
+      const user = users.find(u => u.email === authForm.email && u.password === authForm.password);
+      if (!user) { showToast("Invalid email or password", "#c0392b"); return; }
+      setCurrentUser(user); LS.set("rs_current_user", user); showToast(`Welcome back, ${user.name}!`); setPage("home");
+    }
+  };
+
+  const logout = () => { setCurrentUser(null); LS.set("rs_current_user", null); showToast("Logged out"); setPage("home"); };
+
+  const submitRequest = () => {
+    if (!currentUser) { showToast("Please login first", "#c0392b"); return; }
+    if (!postForm.district || !postForm.hospital || !postForm.patientName) { showToast("Fill all required fields", "#c0392b"); return; }
+    const req = { id: uid(), ...postForm, userId: currentUser.id, userName: currentUser.name, userAvatar: currentUser.avatar, createdAt: now(), status: "open", comments: [], helpers: [] };
+    const updated = [req, ...requests]; setRequests(updated); persist("rs_requests", updated);
+    addNotification(`New ${postForm.type} request in ${postForm.district}`);
+    setShowPostModal(false); showToast("Request posted! 🩸"); setPage("home");
+  };
+
+  const addComment = (reqId, text) => {
+    if (!currentUser) return;
+    const c = { id: uid(), userId: currentUser.id, userName: currentUser.name, text, createdAt: now() };
+    const updated = requests.map(r => r.id === reqId ? { ...r, comments: [...(r.comments || []), c] } : r);
+    setRequests(updated); persist("rs_requests", updated);
+  };
+
+  const toggleHelp = (reqId) => {
+    if (!currentUser) { showToast("Please login to volunteer", "#e67e22"); return; }
+    const updated = requests.map(r => {
+      if (r.id !== reqId) return r;
+      const h = r.helpers || [];
+      return h.includes(currentUser.id) ? { ...r, helpers: h.filter(x => x !== currentUser.id) } : { ...r, helpers: [...h, currentUser.id] };
+    });
+    setRequests(updated); persist("rs_requests", updated); showToast("Volunteered! 🙌");
+  };
+
+  const closeRequest = (reqId) => {
+    const updated = requests.map(r => r.id === reqId ? { ...r, status: "fulfilled" } : r);
+    setRequests(updated); persist("rs_requests", updated); showToast("Marked as fulfilled! 💖");
+  };
+
+  const submitPledge = () => {
+    if (!currentUser) { showToast("Login to pledge", "#c0392b"); return; }
+    if (!pledgeOrgan.length) { showToast("Select at least one organ", "#c0392b"); return; }
+    const p = { id: uid(), userId: currentUser.id, userName: currentUser.name, organs: pledgeOrgan, division: currentUser.division, district: currentUser.district, createdAt: now() };
+    const updated = [...pledges, p]; setPledges(updated); persist("rs_pledges", updated);
+    showToast("Organ pledge recorded! 🫀 You are a hero."); setPledgeOrgan([]);
+  };
+
+  const visibleRequests = requests.filter(r => {
+    if (r.status !== "open") return false;
+    if (filterType !== "all" && r.type !== filterType) return false;
+    if (filterBlood && r.bloodType !== filterBlood) return false;
+    if (filterDivision && r.division !== filterDivision) return false;
+    if (filterDistrict && r.district !== filterDistrict) return false;
+    if (mapDistrict && r.district !== mapDistrict) return false;
+    return true;
+  }).sort((a, b) => ({ "Critical (< 6hrs)": 0, "Urgent (< 24hrs)": 1, "Moderate (< 3 days)": 2, "Normal": 3 }[a.urgency] - { "Critical (< 6hrs)": 0, "Urgent (< 24hrs)": 1, "Moderate (< 3 days)": 2, "Normal": 3 }[b.urgency]));
+
+  const filteredDonors = donors.filter(d => (!searchDonorBlood || d.bloodType === searchDonorBlood) && (!searchDonorDivision || d.division === searchDonorDivision));
+  const stats = { total: requests.length, open: requests.filter(r => r.status === "open").length, fulfilled: requests.filter(r => r.status === "fulfilled").length, donors: donors.length, pledgers: pledges.length };
+
+  const S = {
+    app: { fontFamily: "'Segoe UI', system-ui, sans-serif", minHeight: "100vh", background: "#f5f7f9", color: "#1a1a1a" },
+    nav: { background: "#1a3c34", padding: "0 16px", position: "sticky", top: 0, zIndex: 100, boxShadow: "0 2px 12px rgba(0,0,0,0.2)" },
+    navInner: { maxWidth: 1100, margin: "0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", height: 56 },
+    logo: { color: "#fff", fontWeight: 900, fontSize: 20, cursor: "pointer", letterSpacing: -0.5 },
+    navLinks: { display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap" },
+    navBtn: (active) => ({ background: active ? "rgba(255,255,255,0.15)" : "none", color: "#fff", border: "none", padding: "8px 12px", borderRadius: 8, cursor: "pointer", fontSize: 13, fontWeight: active ? 700 : 400 }),
+    postBtn: { background: "#c0392b", color: "#fff", border: "none", padding: "8px 16px", borderRadius: 8, cursor: "pointer", fontWeight: 700, fontSize: 13 },
+    content: { maxWidth: 1100, margin: "0 auto", padding: "24px 16px" },
+    card: { background: "#fff", borderRadius: 16, padding: 20, boxShadow: "0 2px 12px rgba(0,0,0,0.06)" },
+    input: { width: "100%", border: "1px solid #ddd", borderRadius: 10, padding: "10px 14px", fontSize: 14, outline: "none", boxSizing: "border-box" },
+    select: { width: "100%", border: "1px solid #ddd", borderRadius: 10, padding: "10px 14px", fontSize: 14, background: "#fff", outline: "none", boxSizing: "border-box" },
+    btn: (bg = "#c0392b", full = false) => ({ background: bg, color: "#fff", border: "none", borderRadius: 10, padding: "11px 20px", cursor: "pointer", fontWeight: 700, fontSize: 14, width: full ? "100%" : "auto" }),
+    label: { fontSize: 13, fontWeight: 600, color: "#444", marginBottom: 4, display: "block" },
+    modal: { position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center", padding: 16 },
+    modalBox: { background: "#fff", borderRadius: 20, padding: 28, width: "100%", maxWidth: 500, maxHeight: "90vh", overflowY: "auto" },
+    statCard: (bg) => ({ background: bg, borderRadius: 14, padding: "16px 20px", textAlign: "center" }),
+  };
+
+  const HomePage = () => (
+    <div>
+      <div style={{ background: "linear-gradient(135deg, #1a3c34 0%, #c0392b 100%)", borderRadius: 20, padding: "32px 24px", marginBottom: 24, color: "#fff", textAlign: "center" }}>
+        <div style={{ fontSize: 48, marginBottom: 8 }}>🩸</div>
+        <h1 style={{ margin: "0 0 8px", fontSize: 28, fontWeight: 900 }}>রক্তসেবা — RoktoSheba</h1>
+        <p style={{ margin: "0 0 20px", opacity: 0.9, fontSize: 16 }}>Bangladesh's Blood & Organ Donation Network</p>
+        <div style={{ display: "flex", gap: 12, justifyContent: "center", flexWrap: "wrap" }}>
+          {currentUser ? (
+            <button onClick={() => setShowPostModal(true)} style={S.btn("#fff")}><span style={{ color: "#c0392b" }}>+ Post a Request</span></button>
+          ) : (
+            <button onClick={() => setPage("auth")} style={S.btn("#fff")}><span style={{ color: "#c0392b" }}>Join & Save Lives</span></button>
+          )}
+          <button onClick={() => setPage("donors")} style={{ ...S.btn("rgba(255,255,255,0.2)"), border: "2px solid rgba(255,255,255,0.5)" }}>Find Donors</button>
+        </div>
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 12, marginBottom: 24 }}>
+        {[["🩸", stats.open, "Active Requests", "#fdecea", "#c0392b"], ["✅", stats.fulfilled, "Fulfilled", "#e8f5e9", "#27ae60"], ["🙋", stats.donors, "Donors", "#e8f4f8", "#2980b9"], ["🫀", stats.pledgers, "Organ Pledges", "#f3e5f5", "#8e44ad"], ["❤️", stats.total, "Total Posts", "#fff9e6", "#f39c12"]].map(([icon, val, label, bg, color]) => (
+          <div key={label} style={S.statCard(bg)}>
+            <div style={{ fontSize: 24 }}>{icon}</div>
+            <div style={{ fontWeight: 900, fontSize: 22, color }}>{val}</div>
+            <div style={{ fontSize: 12, color: "#666", marginTop: 2 }}>{label}</div>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(280px, 340px) 1fr", gap: 16, marginBottom: 24, alignItems: "start" }}>
+        <div>
+          <BangladeshMap requests={requests} onDistrictClick={d => setMapDistrict(mapDistrict === d ? null : d)} selectedDistrict={mapDistrict} />
+          {mapDistrict && (
+            <div style={{ marginTop: 8, display: "flex", alignItems: "center", gap: 8 }}>
+              <Badge text={`📍 ${mapDistrict}`} bg="#fdecea" color="#c0392b" />
+              <button onClick={() => setMapDistrict(null)} style={{ background: "none", border: "none", cursor: "pointer", color: "#888", fontSize: 12 }}>✕ Clear</button>
+            </div>
+          )}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            {["all", "blood", "organ"].map(t => (
+              <button key={t} onClick={() => setFilterType(t)} style={{ background: filterType === t ? "#c0392b" : "#fff", color: filterType === t ? "#fff" : "#555", border: "1px solid #ddd", borderRadius: 20, padding: "6px 18px", cursor: "pointer", fontSize: 13, fontWeight: filterType === t ? 700 : 400 }}>
+                {t === "all" ? "All" : t === "blood" ? "🩸 Blood" : "🫀 Organ"}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <select value={filterBlood} onChange={e => setFilterBlood(e.target.value)} style={{ ...S.select, width: "auto", minWidth: 120 }}>
+              <option value="">All Blood Types</option>
+              {BLOOD_TYPES.map(b => <option key={b}>{b}</option>)}
+            </select>
+            <select value={filterDivision} onChange={e => { setFilterDivision(e.target.value); setFilterDistrict(""); }} style={{ ...S.select, width: "auto", minWidth: 130 }}>
+              <option value="">All Divisions</option>
+              {Object.keys(DIVISIONS).map(d => <option key={d}>{d}</option>)}
+            </select>
+            {filterDivision && (
+              <select value={filterDistrict} onChange={e => setFilterDistrict(e.target.value)} style={{ ...S.select, width: "auto", minWidth: 130 }}>
+                <option value="">All Districts</option>
+                {DIVISIONS[filterDivision].map(d => <option key={d}>{d}</option>)}
+              </select>
+            )}
+            {(filterBlood || filterDivision || filterDistrict || mapDistrict) && (
+              <button onClick={() => { setFilterBlood(""); setFilterDivision(""); setFilterDistrict(""); setMapDistrict(null); }} style={{ background: "none", border: "1px solid #ddd", borderRadius: 8, padding: "6px 12px", cursor: "pointer", fontSize: 12, color: "#888" }}>✕ Clear</button>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+            {BLOOD_TYPES.map(b => (
+              <button key={b} onClick={() => setFilterBlood(filterBlood === b ? "" : b)} style={{ background: filterBlood === b ? "#c0392b" : "#fdecea", color: filterBlood === b ? "#fff" : "#c0392b", border: "none", borderRadius: 8, padding: "4px 12px", cursor: "pointer", fontSize: 13, fontWeight: 700 }}>{b}</button>
+            ))}
+          </div>
+          <div style={{ ...S.card, padding: 14 }}>
+            <p style={{ margin: "0 0 8px", fontWeight: 700, fontSize: 13, color: "#555" }}>📊 By Division</p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {Object.keys(DIVISIONS).map(div => {
+                const cnt = requests.filter(r => r.division === div && r.status === "open").length;
+                return (
+                  <button key={div} onClick={() => setFilterDivision(filterDivision === div ? "" : div)} style={{ background: filterDivision === div ? "#1a3c34" : cnt > 0 ? "#e8f5e9" : "#f5f5f5", color: filterDivision === div ? "#fff" : cnt > 0 ? "#1a3c34" : "#aaa", border: "none", borderRadius: 20, padding: "4px 10px", cursor: "pointer", fontSize: 12, fontWeight: 600 }}>
+                    {div} {cnt > 0 ? `(${cnt})` : ""}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
+        <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Active Requests ({visibleRequests.length})</h2>
+        {currentUser && <button onClick={() => setShowPostModal(true)} style={S.btn()}>+ Post Request</button>}
+      </div>
+      {visibleRequests.length === 0 ? (
+        <div style={{ textAlign: "center", padding: 48, color: "#888" }}>
+          <div style={{ fontSize: 40, marginBottom: 12 }}>🔍</div>
+          <p>No requests match your filters.</p>
+          <button onClick={() => { setFilterBlood(""); setFilterDivision(""); setFilterDistrict(""); setMapDistrict(null); setFilterType("all"); }} style={S.btn("#888")}>Clear Filters</button>
+        </div>
+      ) : (
+        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {visibleRequests.map(r => <RequestCard key={r.id} req={r} currentUser={currentUser} onComment={addComment} onHelp={toggleHelp} onClose={closeRequest} />)}
+        </div>
+      )}
+    </div>
+  );
+
+  const DonorsPage = () => (
+    <div>
+      <h2 style={{ fontWeight: 900, fontSize: 22, marginBottom: 4 }}>🙋 Donor Registry</h2>
+      <p style={{ color: "#666", marginBottom: 20 }}>Find registered blood donors near you</p>
+      <div style={{ display: "flex", gap: 12, marginBottom: 20, flexWrap: "wrap" }}>
+        <select value={searchDonorBlood} onChange={e => setSearchDonorBlood(e.target.value)} style={{ ...S.select, width: "auto", minWidth: 140 }}>
+          <option value="">All Blood Types</option>
+          {BLOOD_TYPES.map(b => <option key={b}>{b}</option>)}
+        </select>
+        <select value={searchDonorDivision} onChange={e => setSearchDonorDivision(e.target.value)} style={{ ...S.select, width: "auto", minWidth: 140 }}>
+          <option value="">All Divisions</option>
+          {Object.keys(DIVISIONS).map(d => <option key={d}>{d}</option>)}
+        </select>
+        {(searchDonorBlood || searchDonorDivision) && (
+          <button onClick={() => { setSearchDonorBlood(""); setSearchDonorDivision(""); }} style={{ background: "none", border: "1px solid #ddd", borderRadius: 8, padding: "8px 14px", cursor: "pointer", color: "#888", fontSize: 13 }}>✕ Clear</button>
+        )}
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 14 }}>
+        {filteredDonors.map(d => (
+          <div key={d.id} style={{ ...S.card, border: "1px solid #e8e8e8" }}>
+            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+              <Avatar name={d.name} size={44} color="#c0392b" />
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>{d.name}</div>
+                <div style={{ display: "flex", gap: 6, marginTop: 4, flexWrap: "wrap" }}>
+                  <Badge text={d.bloodType} bg="#fdecea" color="#c0392b" />
+                  <Badge text={d.available ? "Available" : "Unavailable"} bg={d.available ? "#e8f5e9" : "#f5f5f5"} color={d.available ? "#27ae60" : "#aaa"} />
+                </div>
+              </div>
+            </div>
+            <div style={{ marginTop: 12, fontSize: 13, color: "#555", display: "flex", flexDirection: "column", gap: 4 }}>
+              <span>📍 {d.district}, {d.division}</span>
+              <span>💉 Donated {d.donationCount} time(s)</span>
+              {d.lastDonated && <span>📅 Last: {d.lastDonated}</span>}
+            </div>
+            {d.available && <button style={{ ...S.btn(), marginTop: 12, width: "100%" }}>📞 Contact</button>}
+          </div>
+        ))}
+        {filteredDonors.length === 0 && <div style={{ gridColumn: "1/-1", textAlign: "center", padding: 40, color: "#888" }}>No donors found. Be the first to register!</div>}
+      </div>
+      {currentUser && !donors.find(d => d.userId === currentUser.id) && (
+        <div style={{ marginTop: 24, background: "#fdecea", borderRadius: 14, padding: 20, textAlign: "center" }}>
+          <p style={{ marginBottom: 12, fontWeight: 700, color: "#c0392b" }}>Become a registered donor and save lives!</p>
+          <button style={S.btn()} onClick={() => setPage("auth")}>Register as Donor</button>
+        </div>
+      )}
+    </div>
+  );
+
+  const OrganPledgePage = () => (
+    <div>
+      <h2 style={{ fontWeight: 900, fontSize: 22, marginBottom: 4 }}>🫀 Organ Donation Pledge</h2>
+      <p style={{ color: "#666", marginBottom: 20 }}>One pledge can save up to 8 lives. Be a hero.</p>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20 }}>
+        <div style={S.card}>
+          <h3 style={{ margin: "0 0 16px", fontWeight: 800 }}>Pledge Your Organs</h3>
+          {!currentUser ? (
+            <div style={{ textAlign: "center", padding: 24 }}>
+              <p style={{ color: "#666" }}>Please login to make a pledge</p>
+              <button style={S.btn()} onClick={() => setPage("auth")}>Login</button>
+            </div>
+          ) : (
+            <>
+              <p style={{ color: "#555", fontSize: 14, marginBottom: 16 }}>Select organs you wish to donate after death:</p>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 20 }}>
+                {ORGANS.map(o => (
+                  <label key={o} style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", padding: "8px 12px", border: pledgeOrgan.includes(o) ? "2px solid #8e44ad" : "1px solid #ddd", borderRadius: 10, background: pledgeOrgan.includes(o) ? "#f3e5f5" : "#fff" }}>
+                    <input type="checkbox" checked={pledgeOrgan.includes(o)} onChange={e => setPledgeOrgan(e.target.checked ? [...pledgeOrgan, o] : pledgeOrgan.filter(x => x !== o))} style={{ accentColor: "#8e44ad" }} />
+                    <span style={{ fontSize: 14, fontWeight: pledgeOrgan.includes(o) ? 700 : 400 }}>{o}</span>
+                  </label>
+                ))}
+              </div>
+              <button onClick={submitPledge} style={S.btn("#8e44ad", true)}>🫀 Submit Pledge ({pledgeOrgan.length} organ{pledgeOrgan.length !== 1 ? "s" : ""})</button>
+            </>
+          )}
+        </div>
+        <div>
+          <div style={S.card}>
+            <h3 style={{ margin: "0 0 12px", fontWeight: 800 }}>Recent Pledgers</h3>
+            {pledges.length === 0 ? <p style={{ color: "#888", textAlign: "center", padding: 20 }}>No pledges yet. Be the first!</p> :
+              pledges.slice().reverse().slice(0, 8).map(p => (
+                <div key={p.id} style={{ display: "flex", gap: 10, alignItems: "center", padding: "8px 0", borderBottom: "1px solid #f0f0f0" }}>
+                  <Avatar name={p.userName} size={32} color="#8e44ad" />
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>{p.userName}</div>
+                    <div style={{ fontSize: 12, color: "#888" }}>{p.organs.join(", ")} • {ago(p.createdAt)}</div>
+                  </div>
+                </div>
+              ))
+            }
+          </div>
+          <div style={{ ...S.card, marginTop: 16, background: "linear-gradient(135deg, #8e44ad, #6c3483)" }}>
+            <h3 style={{ color: "#fff", margin: "0 0 8px", fontWeight: 800 }}>📊 Current Organ Needs</h3>
+            {ORGANS.map(o => {
+              const need = requests.filter(r => r.organ === o && r.status === "open").length;
+              return need > 0 ? (
+                <div key={o} style={{ display: "flex", justifyContent: "space-between", color: "rgba(255,255,255,0.9)", fontSize: 13, padding: "4px 0" }}>
+                  <span>{o}</span><span style={{ fontWeight: 700 }}>{need} waiting</span>
+                </div>
+              ) : null;
+            })}
+            {requests.filter(r => r.type === "organ" && r.status === "open").length === 0 && <p style={{ color: "rgba(255,255,255,0.6)", fontSize: 13 }}>No active organ requests</p>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const InfoPage = () => (
+    <div>
+      <h2 style={{ fontWeight: 900, fontSize: 22, marginBottom: 20 }}>ℹ️ Information & Guidelines</h2>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: 16 }}>
+        {[
+          { icon: "🩸", title: "Blood Donation Facts", color: "#c0392b", items: ["Donate every 3 months (whole blood)", "Must be 18–60 years old", "Weight above 50 kg", "Hemoglobin ≥ 12.5 g/dL", "No fever in last 2 weeks", "Avoid fatty food before donation", "Drink plenty of water beforehand"] },
+          { icon: "🫀", title: "Organ Donation Info", color: "#8e44ad", items: ["Anyone can pledge after death", "Family consent is required", "Does not affect funeral or burial", "One donor can save 8 lives", "Corneas restore sight to 2 people", "Register with a hospital or NOTS", "Carry donor card with you"] },
+          { icon: "🏥", title: "Top Hospitals in BD", color: "#2980b9", items: ["DMCH – Dhaka Medical College Hospital", "CMCH – Chittagong Medical College", "RMMCH – Rajshahi Medical College", "OSMCH – Osmani Medical, Sylhet", "KMC – Khulna Medical College", "BSMMU – Bangabandhu Sheikh Mujib Medical", "National Institute of Kidney Diseases"] },
+          { icon: "🚨", title: "Emergency Contacts", color: "#e67e22", items: ["National Emergency: 999", "Ambulance: 199", "BRAC Blood Bank: 01730-555555", "Quantum Blood Bank: 01911-888888", "Sandhani National: 01711-123456", "Red Crescent BD: 01713-XXXXXX", "Blood Bank DMCH: 02-XXXXXXXX"] },
+          { icon: "📚", title: "Blood Type Compatibility", color: "#27ae60", items: ["O- is the universal donor", "AB+ is the universal recipient", "Always check compatibility first", "Cross-match test always required", "Rh factor matters critically", "Same type is always safest", "Emergency: O- if type unknown"] },
+          { icon: "💡", title: "Tips for Recipients", color: "#f39c12", items: ["Post your request as early as possible", "Include the exact blood group", "Mention hospital name & ward", "Set the correct urgency level", "Mark as fulfilled when done", "Thank your donors publicly!", "Share on social media for faster help"] },
+        ].map(({ icon, title, color, items }) => (
+          <div key={title} style={{ ...S.card, borderTop: `4px solid ${color}` }}>
+            <h3 style={{ margin: "0 0 12px", color, fontWeight: 800 }}>{icon} {title}</h3>
+            <ul style={{ margin: 0, padding: "0 0 0 18px" }}>
+              {items.map(i => <li key={i} style={{ fontSize: 13, color: "#444", marginBottom: 6, lineHeight: 1.5 }}>{i}</li>)}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  const AuthPage = () => (
+    <div style={{ maxWidth: 420, margin: "0 auto" }}>
+      <div style={S.card}>
+        <div style={{ textAlign: "center", marginBottom: 24 }}>
+          <div style={{ fontSize: 40 }}>🩸</div>
+          <h2 style={{ margin: "8px 0 4px", fontWeight: 900 }}>{authMode === "login" ? "Welcome Back" : "Create Account"}</h2>
+          <p style={{ color: "#888", margin: 0 }}>{authMode === "login" ? "Login to post requests or volunteer" : "Join the lifesaving community"}</p>
+        </div>
+        <div style={{ display: "flex", gap: 0, marginBottom: 20, border: "1px solid #ddd", borderRadius: 10, overflow: "hidden" }}>
+          {["login", "register"].map(m => (
+            <button key={m} onClick={() => setAuthMode(m)} style={{ flex: 1, padding: "10px", border: "none", cursor: "pointer", background: authMode === m ? "#c0392b" : "#fff", color: authMode === m ? "#fff" : "#555", fontWeight: authMode === m ? 700 : 400, fontSize: 14 }}>
+              {m === "login" ? "Login" : "Register"}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {authMode === "register" && (
+            <>
+              <div><label style={S.label}>Full Name *</label><input style={S.input} placeholder="Your full name" value={authForm.name} onChange={e => setAuthForm(f => ({ ...f, name: e.target.value }))} /></div>
+              <div><label style={S.label}>Phone</label><input style={S.input} placeholder="01XXXXXXXXX" value={authForm.phone} onChange={e => setAuthForm(f => ({ ...f, phone: e.target.value }))} /></div>
+              <div><label style={S.label}>Blood Type</label>
+                <select style={S.select} value={authForm.bloodType} onChange={e => setAuthForm(f => ({ ...f, bloodType: e.target.value }))}>
+                  <option value="">Select blood type (optional)</option>
+                  {BLOOD_TYPES.map(b => <option key={b}>{b}</option>)}
+                </select>
+              </div>
+              <div><label style={S.label}>Division</label>
+                <select style={S.select} value={authForm.division} onChange={e => setAuthForm(f => ({ ...f, division: e.target.value, district: "" }))}>
+                  <option value="">Select division</option>
+                  {Object.keys(DIVISIONS).map(d => <option key={d}>{d}</option>)}
+                </select>
+              </div>
+              {authForm.division && (
+                <div><label style={S.label}>District</label>
+                  <select style={S.select} value={authForm.district} onChange={e => setAuthForm(f => ({ ...f, district: e.target.value }))}>
+                    <option value="">Select district</option>
+                    {DIVISIONS[authForm.division].map(d => <option key={d}>{d}</option>)}
+                  </select>
+                </div>
+              )}
+            </>
+          )}
+          <div><label style={S.label}>Email *</label><input style={S.input} type="email" placeholder="you@example.com" value={authForm.email} onChange={e => setAuthForm(f => ({ ...f, email: e.target.value }))} /></div>
+          <div><label style={S.label}>Password *</label><input style={S.input} type="password" placeholder="••••••••" value={authForm.password} onChange={e => setAuthForm(f => ({ ...f, password: e.target.value }))} /></div>
+          <button onClick={handleAuth} style={S.btn("#c0392b", true)}>{authMode === "login" ? "🔑 Login" : "🎉 Create Account"}</button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const ProfilePage = () => {
+    const myRequests = requests.filter(r => r.userId === currentUser?.id);
+    const myPledges = pledges.filter(p => p.userId === currentUser?.id);
+    const myDonor = donors.find(d => d.userId === currentUser?.id);
+    if (!currentUser) return <div style={{ textAlign: "center", padding: 48 }}><p>Please <button onClick={() => setPage("auth")} style={{ ...S.btn(), display: "inline" }}>login</button> to view your profile</p></div>;
+    return (
+      <div>
+        <div style={{ ...S.card, marginBottom: 20, display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+          <Avatar name={currentUser.name} size={64} color="#c0392b" />
+          <div style={{ flex: 1 }}>
+            <h2 style={{ margin: "0 0 4px", fontWeight: 900 }}>{currentUser.name}</h2>
+            <p style={{ margin: "0 0 8px", color: "#666" }}>{currentUser.email} · {currentUser.phone || "No phone"}</p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {currentUser.bloodType && <Badge text={currentUser.bloodType} bg="#fdecea" color="#c0392b" />}
+              {currentUser.district && <Badge text={`${currentUser.district}, ${currentUser.division}`} bg="#f0f7f4" color="#27ae60" />}
+              <Badge text={`Member since ${new Date(currentUser.createdAt).getFullYear()}`} bg="#f5f5f5" color="#888" />
+            </div>
+          </div>
+          <button onClick={logout} style={S.btn("#888")}>Logout</button>
+        </div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <div style={S.card}>
+            <h3 style={{ margin: "0 0 12px", fontWeight: 800 }}>📋 My Requests ({myRequests.length})</h3>
+            {myRequests.length === 0 ? <p style={{ color: "#888", fontSize: 14 }}>No requests posted yet</p> :
+              myRequests.map(r => (
+                <div key={r.id} style={{ padding: "8px 0", borderBottom: "1px solid #f5f5f5", fontSize: 13, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <strong>{r.type === "blood" ? r.bloodType : r.organ}</strong>
+                  <span style={{ color: "#888" }}>{r.district}</span>
+                  <UrgencyBadge urgency={r.urgency} />
+                  <Badge text={r.status} bg={r.status === "open" ? "#fdecea" : "#e8f5e9"} color={r.status === "open" ? "#c0392b" : "#27ae60"} />
+                </div>
+              ))
+            }
+            <button style={{ ...S.btn(), marginTop: 12 }} onClick={() => setShowPostModal(true)}>+ New Request</button>
+          </div>
+          <div style={S.card}>
+            <h3 style={{ margin: "0 0 12px", fontWeight: 800 }}>🫀 Organ Pledges ({myPledges.length})</h3>
+            {myPledges.length === 0 ? <p style={{ color: "#888", fontSize: 14 }}>No pledges yet</p> :
+              myPledges.map(p => (
+                <div key={p.id} style={{ padding: "6px 0", borderBottom: "1px solid #f5f5f5", fontSize: 13, color: "#444" }}>
+                  {p.organs.join(", ")} <span style={{ color: "#aaa" }}>· {ago(p.createdAt)}</span>
+                </div>
+              ))
+            }
+            <button style={{ ...S.btn("#8e44ad"), marginTop: 12 }} onClick={() => setPage("organ")}>+ New Pledge</button>
+          </div>
+        </div>
+        {myDonor && (
+          <div style={{ ...S.card, marginTop: 16 }}>
+            <h3 style={{ margin: "0 0 12px", fontWeight: 800 }}>💉 My Donor Status</h3>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+              <Badge text={myDonor.bloodType} bg="#fdecea" color="#c0392b" />
+              <Badge text={myDonor.available ? "✅ Available" : "❌ Unavailable"} bg={myDonor.available ? "#e8f5e9" : "#f5f5f5"} color={myDonor.available ? "#27ae60" : "#888"} />
+              <Badge text={`${myDonor.donationCount} donations`} bg="#e8f4f8" color="#2980b9" />
+              {myDonor.lastDonated && <Badge text={`Last: ${myDonor.lastDonated}`} bg="#fef9e7" color="#f39c12" />}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const PostModal = () => (
+    <div style={S.modal} onClick={e => e.target === e.currentTarget && setShowPostModal(false)}>
+      <div style={S.modalBox}>
+        <h2 style={{ margin: "0 0 20px", fontWeight: 900 }}>📋 Post a Request</h2>
+        <div style={{ display: "flex", gap: 0, marginBottom: 20, border: "1px solid #ddd", borderRadius: 10, overflow: "hidden" }}>
+          {["blood", "organ"].map(t => (
+            <button key={t} onClick={() => setPostForm(f => ({ ...f, type: t }))} style={{ flex: 1, padding: "10px", border: "none", cursor: "pointer", background: postForm.type === t ? "#c0392b" : "#fff", color: postForm.type === t ? "#fff" : "#555", fontWeight: 700 }}>
+              {t === "blood" ? "🩸 Blood" : "🫀 Organ"}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div><label style={S.label}>Patient Name *</label><input style={S.input} placeholder="Full name of patient" value={postForm.patientName} onChange={e => setPostForm(f => ({ ...f, patientName: e.target.value }))} /></div>
+          {postForm.type === "blood" ? (
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div><label style={S.label}>Blood Type *</label>
+                <select style={S.select} value={postForm.bloodType} onChange={e => setPostForm(f => ({ ...f, bloodType: e.target.value }))}>
+                  {BLOOD_TYPES.map(b => <option key={b}>{b}</option>)}
+                </select>
+              </div>
+              <div><label style={S.label}>Units Needed</label>
+                <input type="number" min="1" max="10" style={S.input} value={postForm.units} onChange={e => setPostForm(f => ({ ...f, units: parseInt(e.target.value) || 1 }))} />
+              </div>
+            </div>
+          ) : (
+            <div><label style={S.label}>Organ Needed *</label>
+              <select style={S.select} value={postForm.organ} onChange={e => setPostForm(f => ({ ...f, organ: e.target.value }))}>
+                {ORGANS.map(o => <option key={o}>{o}</option>)}
+              </select>
+            </div>
+          )}
+          <div><label style={S.label}>Urgency *</label>
+            <select style={S.select} value={postForm.urgency} onChange={e => setPostForm(f => ({ ...f, urgency: e.target.value }))}>
+              {URGENCY.map(u => <option key={u}>{u}</option>)}
+            </select>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+            <div><label style={S.label}>Division *</label>
+              <select style={S.select} value={postForm.division} onChange={e => setPostForm(f => ({ ...f, division: e.target.value, district: "" }))}>
+                <option value="">Select</option>
+                {Object.keys(DIVISIONS).map(d => <option key={d}>{d}</option>)}
+              </select>
+            </div>
+            <div><label style={S.label}>District *</label>
+              <select style={S.select} value={postForm.district} onChange={e => setPostForm(f => ({ ...f, district: e.target.value }))} disabled={!postForm.division}>
+                <option value="">Select</option>
+                {postForm.division && DIVISIONS[postForm.division].map(d => <option key={d}>{d}</option>)}
+              </select>
+            </div>
+          </div>
+          <div><label style={S.label}>Hospital *</label><input style={S.input} placeholder="Hospital name & ward/cabin no." value={postForm.hospital} onChange={e => setPostForm(f => ({ ...f, hospital: e.target.value }))} /></div>
+          <div><label style={S.label}>Additional Details</label><textarea style={{ ...S.input, resize: "vertical", minHeight: 80 }} placeholder="Describe the situation, contact info, etc." value={postForm.description} onChange={e => setPostForm(f => ({ ...f, description: e.target.value }))} /></div>
+          <div style={{ display: "flex", gap: 10, marginTop: 4 }}>
+            <button onClick={submitRequest} style={S.btn("#c0392b", true)}>🩸 Post Request</button>
+            <button onClick={() => setShowPostModal(false)} style={{ ...S.btn("#888"), flex: "0 0 auto" }}>Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const navPages = [
+    { id: "home", label: "🏠 Home" },
+    { id: "donors", label: "🙋 Donors" },
+    { id: "organ", label: "🫀 Organ" },
+    { id: "info", label: "ℹ️ Info" },
+    { id: "profile", label: currentUser ? `👤 ${currentUser.name.split(" ")[0]}` : "👤 Login" },
+  ];
+
+  return (
+    <div style={S.app}>
+      <nav style={S.nav}>
+        <div style={S.navInner}>
+          <span style={S.logo} onClick={() => setPage("home")}>🩸 RoktoSheba</span>
+          <div style={S.navLinks}>
+            {navPages.map(p => (
+              <button key={p.id} onClick={() => p.id === "profile" && !currentUser ? setPage("auth") : setPage(p.id)} style={S.navBtn(page === p.id || (page === "auth" && p.id === "profile"))}>
+                {p.label}
+              </button>
+            ))}
+            {currentUser && <button onClick={() => setShowPostModal(true)} style={S.postBtn}>+ Post</button>}
+          </div>
+        </div>
+      </nav>
+
+      {notifications.length > 0 && (
+        <div style={{ background: "#fef9e7", borderBottom: "1px solid #f9e79f", padding: "8px 16px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+          <span style={{ fontSize: 13 }}>🔔 {notifications[notifications.length - 1].msg}</span>
+          <button onClick={() => { setNotifications([]); persist("rs_notifications", []); }} style={{ background: "none", border: "none", cursor: "pointer", color: "#888", fontSize: 13 }}>✕</button>
+        </div>
+      )}
+
+      <div style={S.content}>
+        {page === "home" && <HomePage />}
+        {page === "donors" && <DonorsPage />}
+        {page === "organ" && <OrganPledgePage />}
+        {page === "info" && <InfoPage />}
+        {(page === "profile" || page === "auth") && (currentUser ? <ProfilePage /> : <AuthPage />)}
+      </div>
+
+      {showPostModal && <PostModal />}
+
+      {toast && (
+        <div style={{ position: "fixed", bottom: 24, left: "50%", transform: "translateX(-50%)", background: toast.color, color: "#fff", padding: "12px 24px", borderRadius: 50, fontWeight: 700, fontSize: 14, zIndex: 300, boxShadow: "0 4px 20px rgba(0,0,0,0.2)", whiteSpace: "nowrap" }}>
+          {toast.msg}
+        </div>
+      )}
+
+      <footer style={{ textAlign: "center", padding: "32px 16px 24px", color: "#888", fontSize: 13, borderTop: "1px solid #e8e8e8", marginTop: 48 }}>
+        <div style={{ fontSize: 24, marginBottom: 8 }}>🩸</div>
+        <p style={{ margin: 0 }}>RoktoSheba — রক্তসেবা | Made with ❤️ for Bangladesh</p>
+        <p style={{ margin: "4px 0 0", color: "#bbb", fontSize: 12 }}>7 Divisions · 64 Districts · One Community</p>
+      </footer>
+    </div>
+  );
+}
